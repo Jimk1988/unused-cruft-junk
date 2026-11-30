@@ -39,7 +39,8 @@
   #cesium .cesium-viewer-bottom,
   #cesium .cesium-credit-logoContainer,
   #cesium .cesium-widget-credits,
-  #cesium .cesium-credit-lightbox { display: none !important; }
+  #cesium .cesium-credit-lightbox,
+  #cesium .cesium-selection-wrapper { display: none !important; }
   #pin-blurb { position: absolute; z-index: 30; display: none; width: 280px; max-width: calc(100% - 16px); padding: 10px 12px 12px; background: #C8CED6; color: #1C2430; border-radius: 8px; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
   #pin-blurb.show { display: block; }
   #pin-blurb .k { margin-top: 7px; color: #5A6570; font-size: 10pt; }
@@ -375,13 +376,14 @@ function flyCesiumTo(row) {
   if (row._pin) row._pin.show = true;
   try {
     const target = Cesium.Cartesian3.fromDegrees(row.lon, row.lat, 25);
+    cesiumViewer.camera.cancelFlight();
     cesiumViewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 30), {
       offset: new Cesium.HeadingPitchRange(
         Cesium.Math.toRadians(22),
         Cesium.Math.toRadians(-42),
         560
       ),
-      duration: 1.4
+      duration: 0.55
     });
   } catch (err) {
     /* the flat map stays where it was */
@@ -428,7 +430,7 @@ async function mountCesium(container, focusRow) {
     navigationHelpButton: false,
     fullscreenButton: false,
     infoBox: false,
-    selectionIndicator: true,
+    selectionIndicator: false,
     baseLayer: false
   };
   let viewer;
@@ -529,42 +531,62 @@ async function mountCesium(container, focusRow) {
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   const center = sacramentoCenter();
   const token = aimToken;
-  const aim = () => {
-    if (token !== aimToken || viewer.isDestroyed?.()) return;
+  let aimed = false;
+  const aimOnce = () => {
+    if (aimed || token !== aimToken || viewer.isDestroyed?.()) return;
+    if (!container.clientWidth || !container.clientHeight) return;
+    aimed = true;
     viewer.resize();
-    if (focusRow && focusRow.lat != null) flyCesiumTo(focusRow);
-  };
-  aim();
-  if (!(focusRow && focusRow.lat != null)) {
+    if (focusRow && focusRow.lat != null) {
+      flyCesiumTo(focusRow);
+      return;
+    }
+    viewer.camera.cancelFlight();
     viewer.camera.flyTo({
       destination: Cesium.Cartesian3.fromDegrees(center.lon, center.lat, 16000),
       orientation: {
         heading: Cesium.Math.toRadians(18),
         pitch: Cesium.Math.toRadians(-42),
         roll: 0
-      }
+      },
+      duration: 0.55
     });
-  }
+  };
+  requestAnimationFrame(() => requestAnimationFrame(aimOnce));
   document.getElementById("threed-status").textContent = "Streaming Google 3D…";
   try {
+    if (Cesium.RequestScheduler) Cesium.RequestScheduler.maximumRequestsPerServer = 12;
     const tileset = await Promise.race([
-      Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }),
+      Cesium.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true }, {
+        maximumScreenSpaceError: 20,
+        dynamicScreenSpaceError: true,
+        cullRequestsWhileMoving: true,
+        cullRequestsWhileMovingMultiplier: 60,
+        progressiveResolutionHeightFraction: 0.5,
+        skipLevelOfDetail: false,
+        loadSiblings: false
+      }),
       new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 20000))
     ]);
     viewer.scene.primitives.add(tileset);
-    viewer.scene.globe.show = false;
-    viewer.imageryLayers.removeAll();
-    const tileClamp = Cesium.HeightReference.CLAMP_TO_3D_TILE || clamp;
-    pins.entities.values.forEach(entity => {
-      if (entity.billboard) entity.billboard.heightReference = tileClamp;
-    });
-    aim();
+    const showMesh = () => {
+      if (token !== aimToken || viewer.isDestroyed?.()) return;
+      viewer.scene.globe.show = false;
+      if (viewer.imageryLayers.length) viewer.imageryLayers.removeAll();
+      const tileClamp = Cesium.HeightReference.CLAMP_TO_3D_TILE || clamp;
+      pins.entities.values.forEach(entity => {
+        if (entity.billboard) entity.billboard.heightReference = tileClamp;
+      });
+      aimOnce();
+      document.getElementById("threed-status").textContent = "3Dfy · Google 3D · red pin is a lead";
+    };
     if (tileset.initialTilesLoaded && tileset.initialTilesLoaded.addEventListener) {
-      tileset.initialTilesLoaded.addEventListener(aim);
+      tileset.initialTilesLoaded.addEventListener(showMesh);
+    } else {
+      showMesh();
     }
-    document.getElementById("threed-status").textContent = "3Dfy · Google 3D · red pin is a lead";
   } catch (err) {
-    aim();
+    aimOnce();
     document.getElementById("threed-status").textContent = "3Dfy · aerial globe · red pin is a lead";
   }
 }
