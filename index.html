@@ -367,10 +367,12 @@ const PIN = "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns
 let cesiumViewer = null;
 let cesiumOn = false;
 let cesiumLead = null;
+let aimToken = 0;
 
 function flyCesiumTo(row) {
   if (!cesiumViewer || cesiumViewer.isDestroyed?.() || row.lat == null) return;
   cesiumLead = row._i;
+  if (row._pin) row._pin.show = true;
   try {
     const target = Cesium.Cartesian3.fromDegrees(row.lon, row.lat, 25);
     cesiumViewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target, 30), {
@@ -526,9 +528,14 @@ async function mountCesium(container, focusRow) {
     showBlurb(LEADS[index], movement.endPosition);
   }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   const center = sacramentoCenter();
-  if (focusRow && focusRow.lat != null) {
-    flyCesiumTo(focusRow);
-  } else {
+  const token = aimToken;
+  const aim = () => {
+    if (token !== aimToken || viewer.isDestroyed?.()) return;
+    viewer.resize();
+    if (focusRow && focusRow.lat != null) flyCesiumTo(focusRow);
+  };
+  aim();
+  if (!(focusRow && focusRow.lat != null)) {
     viewer.camera.flyTo({
       destination: Cesium.Cartesian3.fromDegrees(center.lon, center.lat, 16000),
       orientation: {
@@ -538,7 +545,6 @@ async function mountCesium(container, focusRow) {
       }
     });
   }
-  viewer.resize();
   document.getElementById("threed-status").textContent = "Streaming Google 3D…";
   try {
     const tileset = await Promise.race([
@@ -552,8 +558,13 @@ async function mountCesium(container, focusRow) {
     pins.entities.values.forEach(entity => {
       if (entity.billboard) entity.billboard.heightReference = tileClamp;
     });
+    aim();
+    if (tileset.initialTilesLoaded && tileset.initialTilesLoaded.addEventListener) {
+      tileset.initialTilesLoaded.addEventListener(aim);
+    }
     document.getElementById("threed-status").textContent = "3Dfy · Google 3D · red pin is a lead";
   } catch (err) {
+    aim();
     document.getElementById("threed-status").textContent = "3Dfy · aerial globe · red pin is a lead";
   }
 }
@@ -581,13 +592,16 @@ async function toggle3d() {
   mapEl.style.display = "none";
   cesiumEl.classList.add("active");
   btn.textContent = "Map";
+  aimToken += 1;
   const focus = mapLead != null ? LEADS[mapLead] : null;
   const q = document.getElementById("q").value.trim();
+  const token = aimToken;
   if (cesiumViewer) {
     setTimeout(() => {
+      if (token !== aimToken || cesiumViewer.isDestroyed?.()) return;
       cesiumViewer.resize();
-      if (q) applyFilter();
-      else if (focus) flyCesiumTo(focus);
+      if (focus) flyCesiumTo(focus);
+      else if (q) applyFilter();
     }, 0);
     return;
   }
@@ -595,8 +609,8 @@ async function toggle3d() {
   status.textContent = "Opening 3Dfy…";
   try {
     await loadCesium();
-    await mountCesium(cesiumEl, q ? null : focus);
-    if (q) applyFilter();
+    await mountCesium(cesiumEl, focus);
+    if (token === aimToken && !focus && q) applyFilter();
   } catch (err) {
     cesiumOn = false;
     cesiumEl.classList.remove("active");
