@@ -52,7 +52,8 @@
   td { padding: 7px 8px; border-bottom: 1px solid #1c2838; font-size: 10pt; cursor: pointer; }
   tr:nth-child(even) td { background: #0e1622; }
   tr:hover td { background: #17304e; }
-  .dot { width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1px solid #fff; }
+  .lead-icon { background: transparent !important; border: none !important; cursor: pointer; }
+  .dot { width: 8px; height: 8px; margin: 8px; box-sizing: border-box; border-radius: 50%; border: 1px solid #fff; pointer-events: none; }
   .dot.no { background: #3d9eff; box-shadow: 0 0 6px 2px rgba(61,158,255,.9); }
   .dot.yes { background: #3dd68c; box-shadow: 0 0 6px 2px rgba(61,214,140,.9); }
   .leaflet-container { background: #070b12; font-size: 10pt; }
@@ -128,12 +129,12 @@ LEADS.forEach((row, index) => {
   row._i = index;
   if (row.lat == null) return;
   const icon = L.divIcon({
-    className: "",
+    className: "lead-icon",
     html: '<div class="dot ' + (row.exemption === "Yes" ? "yes" : "no") + '"></div>',
-    iconSize: [8, 8],
-    iconAnchor: [4, 4]
+    iconSize: [24, 24],
+    iconAnchor: [12, 12]
   });
-  const marker = L.marker([row.lat, row.lon], { icon: icon, title: row.property });
+  const marker = L.marker([row.lat, row.lon], { icon: icon, title: row.property, riseOnHover: true });
   marker.on("click", () => showLead(row._i));
   marker.addTo(layer);
   markers.push(marker);
@@ -170,7 +171,8 @@ function lightUp(row) {
     color: "#ffe14a",
     weight: 2,
     fillColor: "#ffe14a",
-    fillOpacity: 0.28
+    fillOpacity: 0.28,
+    interactive: false
   }).addTo(map);
   map.setView([row.lat, row.lon], Math.max(map.getZoom(), 14), { animate: true });
 }
